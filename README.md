@@ -16,15 +16,15 @@ archetypes/
 
 ## 🚀 Como Utilizar
 
-Os scripts foram desenhados para serem executados na raiz do seu projeto de **Backend**.
+Os scripts foram desenhados para serem executados na raiz do seu projeto de **Backend**. Eles resolvem dinamicamente a localização física dos arquétipos a partir do local real do script, facilitando a execução de qualquer diretório via link simbólico.
 
 ### Configuração Inicial (Links Simbólicos)
 
-Para usar os scripts sem precisar copiá-los, crie links simbólicos no seu projeto de backend:
+Para usar os scripts sem precisar copiá-los, crie links simbólicos na raiz do seu projeto de backend apontando para os scripts deste repositório (substitua `../path-to-archetypes` pelo caminho real):
 
 ```bash
-ln -s ../scripts/gerar-modulo.sh gerar-modulo.sh
-ln -s ../scripts/remover-modulo.sh remover-modulo.sh
+ln -s ../path-to-archetypes/scripts/gerar-modulo.sh gerar-modulo.sh
+ln -s ../path-to-archetypes/scripts/remover-modulo.sh remover-modulo.sh
 chmod +x *.sh
 ```
 
@@ -39,7 +39,7 @@ Para gerar um módulo completo com suporte a gRPC, Kafka e persistência:
 * **Ações executadas:**
   * Gera a estrutura de pastas DDD.
   * Registra o módulo no `dependencyManagement` do projeto pai.
-  * Adiciona o módulo como dependência no `app-shell` (runner).
+  * Adiciona o módulo como dependência no runner raiz do projeto.
 
 ### 2. Criando o Módulo de Governança
 
