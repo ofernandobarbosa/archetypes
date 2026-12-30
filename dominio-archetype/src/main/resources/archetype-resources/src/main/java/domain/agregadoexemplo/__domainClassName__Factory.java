@@ -1,30 +1,16 @@
 package ${package}.domain.agregadoexemplo;
 
 import java.util.UUID;
-import jakarta.enterprise.context.ApplicationScoped;
 
 /**
- * Factory para o Agregado ${domainClassName}.
- * Centraliza a lógica de criação complexa e garante a consistência inicial.
+ * Cria o agregado já com identidade e estado inicial válidos.
  */
-@ApplicationScoped
-public class ${domainClassName}Factory {
+public final class ${domainClassName}Factory {
 
-    /**
-     * Cria uma nova instância de ${domainClassName} com as validações iniciais.
-     */
-    static public ${domainClassName} criarNovo(String parametroExemplo) {
-        // Gera o ID único (Identidade da Entidade)
-        UUID id = UUID.randomUUID();
+    private ${domainClassName}Factory() {
+    }
 
-        // Aqui você poderia instanciar Value Objects complexos antes da entidade
-        // Ex: Email emailVo = new Email(stringEmail);
-
-        ${domainClassName} novaEntidade = new ${domainClassName}(id);
-
-        // Configura estados iniciais obrigatórios
-        // novaEntidade.setStatus(Status.NOVO);
-
-        return novaEntidade;
+    public static ${domainClassName} criarNovo(String param) {
+        return new ${domainClassName}(UUID.randomUUID(), param);
     }
 }

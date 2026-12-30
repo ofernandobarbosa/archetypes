@@ -1,17 +1,14 @@
 package ${package}.domain.agregadoexemplo;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.util.UUID;
 
 /**
- * Representa o FATO de que uma fato aconteceu.
- * Contém apenas os dados essenciais para quem for ouvir essa fofoca do sistema.
+ * Fato que já aconteceu. Leva só o necessário para quem vai ouvir.
  */
-public record EventoRealizadoEvent(
-    String param,
-    LocalDateTime momento
-) {
-    // Pode ter um construtor de conveniência para preencher a data automaticamente
-    public EventoRealizadoEvent(String param) {
-        this(param, LocalDateTime.now());
+public record EventoRealizadoEvent(UUID id, Instant momento) {
+
+    public EventoRealizadoEvent(UUID id) {
+        this(id, Instant.now());
     }
 }

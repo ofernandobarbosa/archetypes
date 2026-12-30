@@ -1,26 +1,27 @@
 package ${package}.infrastructure.grpc;
 
 import ${package}.application.agregadoexemplo.Criar${domainClassName}UseCase;
+import ${package}.application.agregadoexemplo.command.${domainClassName}Command;
 import io.quarkus.grpc.GrpcService;
+import io.smallrye.common.annotation.Blocking;
 import io.smallrye.mutiny.Uni;
 
+/** Implementa a interface gerada a partir do .proto. */
 @GrpcService
-public class ${domainClassName}GrpcService implements ${domainClassName}Service { // Interface gerada pelo proto
+public class ${domainClassName}GrpcService implements ${domainClassName}Service {
 
-    private final Criar${domainClassName}UseCase useCase;
+    private final Criar${domainClassName}UseCase criar;
 
-    public ${domainClassName}GrpcService(Criar${domainClassName}UseCase useCase) {
-        this.useCase = useCase;
+    public ${domainClassName}GrpcService(Criar${domainClassName}UseCase criar) {
+        this.criar = criar;
     }
 
+    // O caso de uso acessa o banco: não pode rodar na thread de eventos
     @Override
-    // aqui usamos a interface gerada pelo .proto
+    @Blocking
     public Uni<${domainClassName}Response> enviarDados(${domainClassName}Request request) {
-        // Mapeia o request do Proto para o domínio e executa o use case.
-        return Uni.createFrom().item(() -> {
-            useCase.executar(null); // Passar objeto mapeado
-            // dados set dependem do Response do proto, aqui é apenas um exemplo
-            return ${domainClassName}Response.newBuilder().setMensagem("Sucesso").setSucesso(true).build();
-        });
+        var id = criar.executar(new ${domainClassName}Command(request.getPayload()));
+        return Uni.createFrom().item(
+                ${domainClassName}Response.newBuilder().setSucesso(true).setMensagem(id.toString()).build());
     }
 }

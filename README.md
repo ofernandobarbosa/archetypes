@@ -1,96 +1,111 @@
-# 🛠️ HC Tooling - Governança e Automação DDD
+# Archetypes DDD para Quarkus
 
-Este repositório contém o conjunto de ferramentas de automação, arquétipos Maven e scripts de infraestrutura para o desenvolvimento de microsserviços multimodulares utilizando **Quarkus**, **Java 17+** e os princípios de **Domain-Driven Design (DDD)**.
+Archetypes Maven e scripts que geram módulos com **Domain-Driven Design em 4 camadas** e as regras que conferem essas camadas a cada teste.
 
-## 📂 Estrutura do Repositório
+Servem a dois tipos de projeto:
 
-```text
-archetypes/
-├── dominio-archetype/            # Template para novos domínios (REST, gRPC, Kafka, JPA)
-├── arquitetura-archetype/        # Template para o módulo central 'arch-check' (ArchUnit)
-├── scripts/
-│   ├── gerar-modulo.sh           # Automação para criação e registro de novos módulos
-│   └── remover-modulo.sh         # Automação para exclusão limpa de módulos e dependências
-└── pom.xml                       # Gerenciador de build dos arquétipos
-```
+| Modo | Onde cada domínio fica | Quando usar |
+| --- | --- | --- |
+| `modular` | um módulo Maven em `modules/` | monólito modular, com um módulo que sobe a aplicação |
+| `unico` | um pacote em `src/main/java` | projeto com um `pom.xml` só |
 
-## 🚀 Como Utilizar
+O modo é escolhido pelo `pom.xml` da raiz: com `<modules>` é `modular`; sem, é `unico`. Use `--modo` para forçar.
 
-Os scripts foram desenhados para serem executados na raiz do seu projeto de **Backend**. Eles resolvem dinamicamente a localização física dos arquétipos a partir do local real do script, facilitando a execução de qualquer diretório via link simbólico.
+## Requisitos
 
-### Configuração Inicial (Links Simbólicos)
+Bash 4+, `python3`, `mvnw` na raiz do projeto e o BOM do Quarkus em `dependencyManagement`. No modo `modular`, defina também as propriedades `quarkus.platform.group-id` e `quarkus.platform.version`.
 
-Para usar os scripts sem precisar copiá-los, crie links simbólicos na raiz do seu projeto de backend apontando para os scripts deste repositório (substitua `../path-to-archetypes` pelo caminho real):
+## Começar
+
+Crie os atalhos na raiz do seu projeto, trocando `../archetypes` pelo caminho deste repositório:
 
 ```bash
-ln -s ../path-to-archetypes/scripts/gerar-modulo.sh gerar-modulo.sh
-ln -s ../path-to-archetypes/scripts/remover-modulo.sh remover-modulo.sh
-chmod +x *.sh
+ln -s ../archetypes/scripts/gerar-modulo.sh gerar-modulo.sh
+ln -s ../archetypes/scripts/remover-modulo.sh remover-modulo.sh
 ```
 
-### 1. Criando um Novo Domínio
-
-Para gerar um módulo completo com suporte a gRPC, Kafka e persistência:
-
-```bash
-./gerar-modulo.sh dominio-compras
-```
-
-* **Ações executadas:**
-  * Gera a estrutura de pastas DDD.
-  * Registra o módulo no `dependencyManagement` do projeto pai.
-  * Adiciona o módulo como dependência no runner raiz do projeto.
-
-### 2. Criando o Módulo de Governança
-
-Para criar o módulo central de validação de regras de arquitetura:
+Gere primeiro as regras e depois os domínios:
 
 ```bash
 ./gerar-modulo.sh --arch
+./gerar-modulo.sh dominio-compras
 ```
 
-* **Ações executadas:** Cria o módulo `arch-check` com as dependências do **ArchUnit** pré-configuradas.
-
----
-
-## 🏗️ Padrão Arquitetural (Building Blocks)
-
-Os módulos gerados seguem a **Arquitetura Hexagonal**:
-
-* **`api`**: Porta de entrada REST (JAX-RS) e gRPC. Contém os DTOs e Mappers de entrada.
-* **`application`**: Casos de Uso (`usecase`) e orquestradores de eventos (`handler`).
-* **`domain`**: O núcleo do negócio. Contém `model` (Entidades e Agregados), `repository` (Interfaces/Ports) e Value Objects.
-* **`infrastructure`**: Implementações técnicas. Adapters Inbound (Listeners Kafka) e Outbound (JPA, Clientes gRPC).
-
----
-
-## ⚖️ Regras de Arquitetura (ArchUnit)
-
-O módulo `arch-check` garante que o design não degrade com o tempo. Algumas regras validadas:
-
-* **Isolamento do Domínio:** O pacote `domain` não pode depender de `infrastructure` ou `api`.
-* **Fluxo de Dependência:** A camada `api` deve se comunicar apenas com `application` ou `domain`.
-* **Integridade do Repositório:** Interfaces de repositório devem residir apenas no pacote `domain.repository`.
-
----
-
-## 🔧 Manutenção dos Templates
-
-Se você alterar qualquer código dentro da pasta `arquitetura-archetype/` ou `dominio-archetype/`, é necessário reinstalá-los para que os scripts reflitam as mudanças:
+Se o código não usa o `groupId` como pacote, informe o pacote base:
 
 ```bash
-# Na raiz do hc-tooling
-mvn clean install
+./gerar-modulo.sh --arch --pacote me.exemplo
+./gerar-modulo.sh compras --pacote me.exemplo
 ```
 
----
+O script confere tudo antes de escrever, gera em pasta temporária e compila no fim. Se a compilação falhar, ele mostra os erros e termina com código 1.
 
-## 💡 Dicas de Desenvolvimento
+### Opções
 
-1. **gRPC:** Após gerar um módulo, rode `./mvnw compile` para que as classes Java do Proto sejam geradas em `target/generated-sources`.
-2. **Imutabilidade:** Utilize **Java Records** para seus Value Objects dentro do domínio.
-3. **Configurações:** Use o arquivo `src/main/resources/META-INF/microprofile-config.properties` dentro de cada módulo para definir configurações padrões específicas daquele domínio.
+| Opção | Efeito |
+| --- | --- |
+| `--arch` | gera as regras de arquitetura |
+| `--modo modular\|unico` | força o modo |
+| `--pacote <pacote>` | pacote base (padrão: `groupId`) |
+| `--runner-folder <pasta>` | módulo que sobe a aplicação (padrão: `modules/app`) |
+| `--kafka` | inclui exemplo de consumer e producer |
+| `--grpc` | inclui exemplo de serviço gRPC |
+| `--sem-compilar` | não compila no fim |
 
----
+### Remover
 
-**Desenvolvido para padronização de microsserviços Java.**
+```bash
+./remover-modulo.sh dominio-compras
+```
+
+Mostra o que será apagado e pede o nome do módulo para confirmar; `--sim` dispensa a pergunta. Só remove o que está registrado: em `<modules>`, no modo `modular`, ou em `modulos-ddd.txt`, no modo `unico`. Neste último, dependências e arquivos `.proto` ficam.
+
+## As 4 camadas
+
+| Camada | Responsabilidade | Pode usar |
+| --- | --- | --- |
+| `api` | entrada REST e DTOs | `application`, `domain` |
+| `application` | casos de uso e transações | `domain` |
+| `domain` | regras, agregados, eventos e interfaces de repositório | nenhuma outra |
+| `infrastructure` | banco, mensageria, gRPC e integrações | `application`, `domain` |
+
+O mapeamento JPA (`@Entity`) pode ficar no domínio. Consultas com Panache ficam em `infrastructure/persistence`.
+
+## Regras conferidas
+
+| Regra | O que impede |
+| --- | --- |
+| `isolamento_dominio` | `domain` usar `api`, `application` ou `infrastructure` |
+| `dominio_sem_framework` | `domain` usar `io.quarkus` ou `jakarta.ws.rs` |
+| `isolamento_application` | `application` usar `api` ou `infrastructure` |
+| `isolamento_api` | `api` usar `infrastructure` |
+| `repositorios_sao_interfaces` | classe `*Repository` no domínio |
+| `nome_dos_casos_de_uso` | bean de `application` sem sufixo `UseCase` ou `Handler` |
+| `casos_de_uso_na_application` | `*UseCase` fora de `application` |
+| `recursos_rest_na_api` | `@Path` fora de `api` |
+
+**Modo `modular`:** as regras ficam em `modules/arch-check` e valem para todo pacote logo abaixo do pacote base, em cada módulo que tem `arch-check` como dependência de teste. O gerador adiciona essa dependência nos módulos novos; nos antigos, ele avisa.
+
+**Modo `unico`:** as regras ficam em `src/test/java/<pacote>/arquitetura` e valem só para os pacotes de `src/test/resources/arquitetura/modulos-ddd.txt`. Assim, o código antigo não quebra o projeto. O gerador inclui os pacotes novos; para adotar as camadas em um pacote antigo, acrescente a linha.
+
+## Manutenção
+
+```bash
+scripts/testar.sh            # os dois modos
+scripts/testar.sh unico      # só um
+QUARKUS=3.35.1 JAVA=21 scripts/testar.sh
+```
+
+O teste cria dois projetos descartáveis, gera módulos com e sem Kafka e gRPC, monta a aplicação e planta uma violação para cada regra. Ao criar uma regra em `RegrasDddBase`, acrescente a violação dela em `scripts/testar.sh`.
+
+```text
+archetypes/
+├── arquitetura-archetype/   regras ArchUnit
+├── dominio-archetype/       módulo de 4 camadas
+└── scripts/
+    ├── gerar-modulo.sh
+    ├── remover-modulo.sh
+    ├── testar.sh
+    ├── comum.sh             funções dos scripts
+    └── pom.py               leitura e alteração do pom.xml
+```

@@ -1,6 +1,7 @@
 #!/bin/bash
+# Gera um módulo DDD de 4 camadas ou as regras de arquitetura. Rode na raiz do projeto.
+set -euo pipefail
 
-# 1. Configuração de Variáveis e Flags
 SCRIPT_PATH="${BASH_SOURCE[0]}"
 while [ -h "$SCRIPT_PATH" ]; do
   SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
@@ -8,200 +9,177 @@ while [ -h "$SCRIPT_PATH" ]; do
   [[ $SCRIPT_PATH != /* ]] && SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
 done
 SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
-ARCH_ONLY=false
-NOME_MODULO=""
-RUNNER_FOLDER="modules/app"
+source "$SCRIPT_DIR/comum.sh"
 
-format_domain_class_name() {
-  local modulo_sufixo="$1"
-  local parte
-  local nome_formatado=""
+uso() {
+  cat << 'USO'
+Uso: ./gerar-modulo.sh <nome-do-modulo> [opções]
+     ./gerar-modulo.sh --arch [opções]
 
-  IFS='-' read -r -a partes <<< "$modulo_sufixo"
-
-  for parte in "${partes[@]}"; do
-    [ -z "$parte" ] && continue
-    nome_formatado+="$(printf '%s' "$parte" | sed 's/.*-/\L&/; s/./\U&/')"
-  done
-
-  printf '%s\n' "$nome_formatado"
+  --arch                   gera as regras de arquitetura (ArchUnit)
+  --modo modular|unico     modular: um módulo Maven por domínio, em modules/
+                           unico: um pacote por domínio, em src/main/java
+                           Sem a opção, vale "modular" se o pom.xml tem <modules>
+  --pacote <pacote>        pacote base do código (padrão: groupId do pom.xml)
+  --runner-folder <pasta>  módulo que sobe a aplicação (padrão: modules/app)
+  --kafka                  inclui exemplo de consumer e producer Kafka
+  --grpc                   inclui exemplo de serviço gRPC
+  --sem-compilar           não compila o projeto no fim
+USO
 }
 
-for arg in "$@"; do
-  if [ "$arg" == "--arch" ]; then
-    ARCH_ONLY=true
-    NOME_MODULO="arch-check"
-  elif [ -z "$NOME_MODULO" ]; then
-    NOME_MODULO="$arg"
-  elif [ "$arg" == "--runner-folder" ]; then
-    # Próximo argumento deve ser o nome da pasta runner
-    continue
-  elif [ "$ARCH_ONLY" = false ] && [ -n "$NOME_MODULO" ] && [ -d "$arg" ]; then
-    # remover ultima barra se existir
-    RUNNER_FOLDER="${arg%/}"
-  fi
+ARCH=false MODO="" PACOTE_BASE="" RUNNER="modules/app" KAFKA=false GRPC=false COMPILAR=true NOME=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --arch) ARCH=true ;;
+    --kafka) KAFKA=true ;;
+    --grpc) GRPC=true ;;
+    --sem-compilar) COMPILAR=false ;;
+    -h | --help) uso; exit 0 ;;
+    --modo | --pacote | --runner-folder)
+      [ $# -ge 2 ] || erro "Faltou o valor de $1."
+      case "$1" in --modo) MODO="$2" ;; --pacote) PACOTE_BASE="$2" ;; *) RUNNER="$2" ;; esac
+      shift ;;
+    -*) uso >&2; erro "Opção desconhecida: $1" ;;
+    *) [ -z "$NOME" ] || erro "Informe um módulo só: '$NOME' ou '$1'."; NOME="$1" ;;
+  esac
+  shift
 done
 
-# Verifica se o desenvolvedor passou o nome ou a flag
-if [ -z "$NOME_MODULO" ]; then
-  echo "❌ Erro: Informe o nome do módulo."
-  echo "Uso: ./gerar-modulo.sh dominio-pagamento ou ./gerar-modulo.sh --arch"
-  exit 1
+if $ARCH; then
+  [ -z "$NOME" ] || erro "Use --arch sem nome de módulo."
+  NOME="arch-check"
+elif [ -z "$NOME" ]; then
+  uso >&2
+  erro "Informe o nome do módulo."
+elif [ "$NOME" = "arch-check" ]; then
+  erro "Para as regras de arquitetura, use --arch."
 fi
+validar_nome "$NOME"
+ler_projeto
+[ -f mvnw ] || erro "Não há mvnw na raiz do projeto."
+RAIZ="$PWD"
 
-# adicionar validaçao se pasta runner existe, se nao existir, lançar mensagem de erro e solicitar o nome da pasta runner em uma flag
-if [ ! -d "$RUNNER_FOLDER" ]; then
-  echo "❌ Erro: A pasta '$RUNNER_FOLDER' não foi encontrada. Por favor, informe a flag '--runner-folder' caso a pasta runner for diferente de . seguida do nome da pasta runner"
-  echo "Uso: './gerar-modulo.sh dominio-pagamento --runner-folder ./runner'"
-  exit 1
+if $ARCH; then
+  ARCHETYPE="arquitetura-archetype" PACOTE="$PACOTE_BASE.arquitetura" CLASSE="Regras"
 else
-  echo "✅ Pasta runner '$RUNNER_FOLDER' encontrada. Continuando com pasta padrão..."
+  ARCHETYPE="dominio-archetype" PACOTE="$PACOTE_BASE.$(sufixo_pacote "$NOME")" CLASSE=""
+  IFS='-' read -r -a partes <<< "${NOME#dominio-}"
+  for parte in "${partes[@]}"; do CLASSE+="${parte^}"; done
 fi
+CAMINHO="${PACOTE//./\/}"
 
-echo "🔍 Lendo informações do projeto pai..."
-
-# O Maven extrai dinamicamente as informações do pom.xml atual na raiz!
-PARENT_GROUP_ID=$(./mvnw help:evaluate -Dexpression=project.groupId -q -DforceStdout)
-
-if [ $? -ne 0 ] || [[ "$PARENT_GROUP_ID" == *"ERROR"* ]]; then
-  echo "❌ Erro: O Maven falhou ao ler o pom.xml pai."
-  echo "Por favor, rode './mvnw clean compile' para verificar os erros do seu projeto."
-  exit 1
-fi
-
-PARENT_ARTIFACT_ID=$(./mvnw help:evaluate -Dexpression=project.artifactId -q -DforceStdout)
-PARENT_VERSION=$(./mvnw help:evaluate -Dexpression=project.version -q -DforceStdout)
-
-if [ $? -ne 0 ] || [[ "$PARENT_ARTIFACT_ID" == *"ERROR"* ]] || [[ "$PARENT_VERSION" == *"ERROR"* ]]; then
-  echo "❌ Erro: O Maven falhou ao ler as informações do pom.xml pai."
-  exit 1
-fi
-
-# 2. Definição de Arquétipo e Pacote
-if [ "$ARCH_ONLY" = true ]; then
-    ARCHETYPE_ID="arquitetura-archetype"
-    PACOTE="$PARENT_GROUP_ID.arquitetura"
-    echo "🛡️  Modo Arquitetura ativado. Gerando módulo 'arch-check'..."
+# Tudo é conferido antes de escrever no projeto.
+if [ "$MODO" = modular ]; then
+  exigir_runner
+  DESTINO="modules/$NOME"
+elif $ARCH; then
+  DESTINO="src/test/java/$CAMINHO"
 else
-    ARCHETYPE_ID="dominio-archetype"
-    SUFIXO_MODULO="${NOME_MODULO#dominio-}"
-    SUFIXO_PACOTE="${SUFIXO_MODULO//-/}"
-    PACOTE="$PARENT_GROUP_ID.${SUFIXO_PACOTE}"
-    DOMAIN_CLASS_NAME=$(format_domain_class_name "$SUFIXO_MODULO")
+  DESTINO="src/main/java/$CAMINHO"
+fi
+[ ! -e "$DESTINO" ] || erro "'$DESTINO' já existe. Nada foi alterado."
+
+echo "🚀 Gerando '$NOME' (modo $MODO, pacote $PACOTE)..."
+TEMP="$(mktemp -d)"
+trap 'rm -rf -- "${TEMP:?}"' EXIT
+
+mvn_silencioso() {
+  "$@" > "$TEMP/maven.log" 2>&1 || { grep -E "ERROR|Exception" "$TEMP/maven.log" | head -20 >&2; erro "$FALHA"; }
+}
+
+# testar.sh instala uma vez só, porque gera módulos em paralelo.
+if [ -z "${ARCHETYPES_INSTALADOS:-}" ]; then
+  FALHA="Não foi possível instalar os archetypes locais."
+  mvn_silencioso bash "$SCRIPT_DIR/../mvnw" -f "$SCRIPT_DIR/../pom.xml" -q clean install -DskipTests
 fi
 
-echo "🚀 Gerando o módulo '$NOME_MODULO' herdando de '$PARENT_ARTIFACT_ID'..."
+# Gera em pasta temporária: se algo falhar, o projeto fica como estava.
+mkdir "$TEMP/saida"
+FALHA="Não foi possível gerar o módulo."
+cd "$TEMP/saida"
+mvn_silencioso bash "$RAIZ/mvnw" -B org.apache.maven.plugins:maven-archetype-plugin:3.4.1:generate \
+  -DarchetypeGroupId=dev.ofernando -DarchetypeArtifactId="$ARCHETYPE" -DarchetypeVersion=1.0-SNAPSHOT \
+  -DarchetypeCatalog=local -DinteractiveMode=false \
+  -DgroupId="$GRUPO" -DartifactId="$NOME" -Dversion=1.0-SNAPSHOT -Dpackage="$PACOTE" \
+  -DparentArtifactId="$ARTEFATO" -DparentVersion=@versao-do-pai@ -DpacoteBase="$PACOTE_BASE" -DdomainClassName="$CLASSE" \
+  -Dkafka="$KAFKA" -Dgrpc="$GRPC"
+cd "$RAIZ"
+GERADO="$TEMP/saida/$NOME"
+[ -f "$GERADO/pom.xml" ] || erro "O archetype não gerou o módulo."
+INFRA="${GERADO:?}/src/main/java/${CAMINHO:?}/infrastructure"
+$KAFKA || rm -rf -- "${INFRA:?}/messaging"
+$GRPC || rm -rf -- "${INFRA:?}/grpc" "${GERADO:?}/src/main/proto"
+python3 - "$GERADO/pom.xml" "$VERSAO" << 'PY'
+import sys
+caminho, versao = sys.argv[1:]
+texto = open(caminho, encoding="utf-8").read()
+open(caminho, "w", encoding="utf-8").write(texto.replace("@versao-do-pai@", versao))
+PY
 
-# 3. Instalação dos archetypes locais (silenciosa)
-"$SCRIPT_DIR/../mvnw" clean install -f "$SCRIPT_DIR/../pom.xml" -q -DskipTests > /dev/null 2>&1
-
-if [ $? -ne 0 ]; then
-  echo "❌ Erro: Falha ao instalar os archetypes locais."
-  echo "Verifique se a pasta 'archetypes' existe e está correta."
-  exit 1
-fi
-
-# 5. Execução do Maven Archetype
-./mvnw archetype:generate \
-    -DarchetypeGroupId=dev.ofernando \
-    -DarchetypeArtifactId=$ARCHETYPE_ID \
-    -DarchetypeVersion=1.0-SNAPSHOT \
-    -DarchetypeCatalog=local \
-    -DgroupId="$PARENT_GROUP_ID" \
-    -DparentArtifactId="$PARENT_ARTIFACT_ID" \
-    -DartifactId="$NOME_MODULO" \
-    -Dpackage="$PACOTE" \
-    -Dversion="$PARENT_VERSION" \
-    -DinteractiveMode=false \
-    -DdomainClassName="$DOMAIN_CLASS_NAME" \
-    -DoutputDirectory="./modules/"
-
-if [ $? -ne 0 ]; then
-  echo "❌ Erro: Falha ao gerar o módulo via Archetype."
-  exit 1
-fi
-
-# define o diretório de trabalho para modules, para evitar confusão de caminhos
-# Normaliza RUNNER_FOLDER para ser relativo ao diretório modules/ antes do cd
-RUNNER_FOLDER="${RUNNER_FOLDER#modules/}"
-cd ./modules/
-
-echo "============================================================"
-echo "✅ Gerando arquivos..."
-
-# 4. Configuração Global (Parent POM)
-echo "⚙️  Verificando configurações de governança no pom.xml..."
-
-# 4.0 Adiciona o módulo na seção <modules> do pom.xml raiz
-if ! grep -q "<module>modules/$NOME_MODULO</module>" ../pom.xml; then
-    sed -i "/<\/modules>/i \    <module>modules\/$NOME_MODULO<\/module>" ../pom.xml
-    echo "   ✅ Módulo '$NOME_MODULO' registrado em <modules> no pom.xml raiz."
-fi
-
-# 4.1 Properties (archunitVersion e argLine)
-# Insere logo após a propriedade <revision> para ficar no bloco principal
-if ! grep -q "<archunitVersion>" ../pom.xml; then
-    sed -i "/<revision>/a \    <archunitVersion>1.4.2</archunitVersion>\n    <argLine></argLine>" ../pom.xml
-fi
-
-# 4.2 DependencyManagement (arch-check e archunit)
-if ! grep -q "<artifactId>$NOME_MODULO</artifactId>" ../pom.xml; then
-  SCOPE_TAG=""
-  [ "$ARCH_ONLY" = true ] && SCOPE_TAG="        <scope>test</scope>\n"
-
-  # Procura o fechamento de dependencies DENTRO de dependencyManagement
-  sed -i "/<dependencyManagement>/, /<\/dependencies>/ { /<\/dependencies>/ s;</dependencies>;      <dependency>\n        <groupId>\${project.groupId}<\/groupId>\n        <artifactId>$NOME_MODULO<\/artifactId>\n        <version>\${revision}<\/version>\n$SCOPE_TAG      <\/dependency>\n    <\/dependencies>; }" ../pom.xml
-fi
-
-# Garante archunit-junit5 no dependencyManagement
-if ! grep -q "<artifactId>archunit-junit5</artifactId>" ../pom.xml; then
-    sed -i "/<dependencyManagement>/, /<\/dependencies>/ { /<\/dependencies>/ s;</dependencies>;      <dependency>\n        <groupId>com.tngtech.archunit<\/groupId>\n        <artifactId>archunit-junit5<\/artifactId>\n        <version>\${archunitVersion}<\/version>\n      <\/dependency>\n    <\/dependencies>; }" ../pom.xml
-fi
-
-# 4.3 Surefire Plugin (dependenciesToScan e argLine fix)
-# Corrige @{argLine} para ${argLine} para evitar crash sem JaCoCo
-sed -i 's/@{argLine}/\${argLine}/g' ../pom.xml
-
-if ! grep -q "<dependenciesToScan>" ../pom.xml; then
-    # Injeta dependenciesToScan logo após a tag <configuration> do surefire
-    sed -i '/<artifactId>maven-surefire-plugin<\/artifactId>/, /<\/configuration>/ s/<configuration>/<configuration>\n          <dependenciesToScan>\n            <dependency>\${project.groupId}:arch-check<\/dependency>\n          <\/dependenciesToScan>/' ../pom.xml
-fi
-
-# 5. Adiciona dependência do arch-check no novo módulo (Se NÃO for arch-check)
-if [ "$ARCH_ONLY" = false ]; then
-    echo "⚙️  Vinculando '$NOME_MODULO' ao 'arch-check'..."
-    # Injeta antes do fechamento da tag </dependencies> do novo módulo
-    sed -i "/<\/dependencies>/ i \        <dependency>\n            <groupId>\${project.groupId}</groupId>\n            <artifactId>arch-check</artifactId>\n        </dependency>" "$NOME_MODULO/pom.xml"
-fi
-
-# 5. Adiciona no pom.xml raiz (Apenas se NÃO for arquitetura)
-if [ "$ARCH_ONLY" = false ]; then
-    echo "⚙️  Adicionando '$NOME_MODULO' no $RUNNER_FOLDER/pom.xml (runner)..."
-    if ! grep -q "<artifactId>$NOME_MODULO</artifactId>" "$RUNNER_FOLDER/pom.xml"; then
-        # CORREÇÃO: Injeta antes do fechamento da tag </dependencies> principal
-        sed -i "/<\/dependencies>/ { 0, /<\/dependencies>/ s/<\/dependencies>/        <dependency>\n            <groupId>\${project.groupId}<\/groupId>\n            <artifactId>$NOME_MODULO<\/artifactId>\n        <\/dependency>\n    <\/dependencies>/ }" "$RUNNER_FOLDER/pom.xml"
-
-        if [ $? -ne 0 ]; then
-          echo "❌ Erro: Falha ao adicionar o módulo no $RUNNER_FOLDER/pom.xml."
-          exit 1
-        fi
+if [ "$MODO" = modular ]; then
+  mkdir -p modules
+  cp -R "$GERADO" "$DESTINO"
+  if $ARCH; then
+    pom arch pom.xml
+    for modulo in modules/*/; do
+      if [ -d "$modulo/src/main/java" ] && [ "$modulo" != "modules/arch-check/" ] &&
+        ! grep -q "<artifactId>arch-check</artifactId>" "$modulo/pom.xml"; then
+        echo "   ⚠️  '${modulo%/}' ainda não usa as regras. Adicione arch-check com escopo test no pom.xml dele."
+      fi
+    done
+  else
+    pom modular pom.xml "$RUNNER/pom.xml" "$NOME"
+    if [ -d modules/arch-check ]; then
+      pom vincular "$DESTINO/pom.xml"
+    else
+      echo "   ⚠️  Sem 'arch-check', as camadas não são conferidas. Rode './gerar-modulo.sh --arch' e depois"
+      echo "      adicione arch-check com escopo test em $DESTINO/pom.xml."
     fi
-fi
-
-# Mensagem Final Sucesso
-echo -e "\n================================================================================================================"
-echo -e "\033[32m🚀 Sucesso! Módulo '$NOME_MODULO' gerado e registrado automaticamente.\033[0m"
-../mvnw clean compile -q > /dev/null 2>&1
-echo -e "   ✅ Projeto recompilado para validar a remoção. Verifique se não há erros."
-echo -e "   ⚠️  \033[1;33mLimpe o Java Workspace.\033[0m"
-
-if [ "$ARCH_ONLY" = false ]; then
-    echo -e "\n\033[1;33m📋 PRÓXIMOS PASSOS PARA IMPLEMENTAR O DOMÍNIO:\033[0m"
-    echo -e "1. Defina os atributos em: \033[32mmodules/${NOME_MODULO}/src/main/java/${PACOTE//./\/}/domain/model/${DOMAIN_CLASS_NAME}.java\033[0m"
-    echo -e "2. Implemente o repositório JPA no adapter outbound."
-    echo -e "3. Remova os 'UnsupportedOperationException' após implementar a lógica."
+  fi
+elif $ARCH; then
+  mkdir -p "$DESTINO" "$(dirname "$LISTA_DDD")"
+  cp -R "$GERADO/src/main/java/$CAMINHO/." "$DESTINO/"
+  if [ -f src/test/resources/archunit.properties ]; then
+    echo "   ⚠️  archunit.properties já existe e foi mantido. Compare com o do archetype."
+  else
+    cp "$GERADO/src/main/resources/archunit.properties" src/test/resources/
+  fi
+  if [ ! -f "$LISTA_DDD" ]; then
+    echo "# Pacotes conferidos pelas regras DDD, um por linha. O código que não está aqui fica de fora." > "$LISTA_DDD"
+  fi
+  pom unico pom.xml --arch
 else
-    echo -e "\n\033[1;33m📋 PRÓXIMOS PASSOS PARA O MÓDULO DE ARQUITETURA:\033[0m"
-    echo -e "1. Defina as regras do ArchUnit em: \033[32mmodules/${NOME_MODULO}/src/main/java/${PACOTE//./\/}/RegrasDddBase.java\033[0m"
+  mkdir -p "$DESTINO"
+  cp -R "$GERADO/src/main/java/$CAMINHO/." "$DESTINO/"
+  opcoes=(--dominio)
+  if $KAFKA; then opcoes+=(--kafka); fi
+  if $GRPC; then
+    opcoes+=(--grpc)
+    mkdir -p src/main/proto
+    cp -n "$GERADO"/src/main/proto/*.proto src/main/proto/
+  fi
+  pom unico pom.xml "${opcoes[@]}"
+  if [ -f "$LISTA_DDD" ]; then
+    grep -qxF "$PACOTE" "$LISTA_DDD" || echo "$PACOTE" >> "$LISTA_DDD"
+  else
+    echo "   ⚠️  Sem as regras de arquitetura, as camadas não são conferidas. Rode './gerar-modulo.sh --arch' e"
+    echo "      inclua $PACOTE em $LISTA_DDD."
+  fi
 fi
-echo "================================================================================================================"
+
+if $COMPILAR; then
+  echo "⚙️  Compilando..."
+  alvo=()
+  if [ "$MODO" = modular ]; then
+    alvo=(-pl "$DESTINO" -am)
+    if ! $ARCH; then alvo=(-pl "$DESTINO,$RUNNER" -am); fi
+  fi
+  ./mvnw -q "${alvo[@]}" test-compile || erro "'$NOME' foi gerado em $DESTINO, mas o projeto não compila. Veja os erros acima."
+fi
+
+echo "✅ '$NOME' gerado em $DESTINO."
+if ! $ARCH; then
+  echo "   1. Troque 'agregadoexemplo' pelo nome do agregado e implemente as regras em domain/."
+  echo "   2. Crie a migration da tabela de $CLASSE."
+fi

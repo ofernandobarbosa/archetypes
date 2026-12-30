@@ -7,7 +7,7 @@
   <parent>
     <groupId>${groupId}</groupId>
     <artifactId>${parentArtifactId}</artifactId>
-    <version>${revision}</version>
+    <version>${parentVersion}</version>
     <relativePath>../../pom.xml</relativePath>
   </parent>
 

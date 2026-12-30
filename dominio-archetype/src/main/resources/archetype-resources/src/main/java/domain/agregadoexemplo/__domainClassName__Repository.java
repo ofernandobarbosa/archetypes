@@ -1,8 +1,9 @@
 package ${package}.domain.agregadoexemplo;
 
-import ${package}.domain.agregadoexemplo.${domainClassName};
-
+/** Porta de persistência. A implementação fica em infrastructure/persistence. */
 public interface ${domainClassName}Repository {
-  //exemplo:
-  void salvar(${domainClassName} domain);
+
+    void salvar(${domainClassName} agregado);
+
+    long contarPorParam(String param);
 }

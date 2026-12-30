@@ -1,5 +1,5 @@
 package ${package}.api.agregadoexemplo.dto;
 
-public record ${domainClassName}DTO() {
-
+/** Corpo do pedido. Só transporta dados: as regras ficam no domínio. */
+public record ${domainClassName}DTO(String param) {
 }

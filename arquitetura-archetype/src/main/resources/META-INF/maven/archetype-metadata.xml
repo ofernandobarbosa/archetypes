@@ -1,6 +1,12 @@
 <archetype-descriptor name="arquitetura-archetype">
     <requiredProperties>
         <requiredProperty key="parentArtifactId" />
+        <requiredProperty key="pacoteBase">
+            <defaultValue>${groupId}</defaultValue>
+        </requiredProperty>
+        <requiredProperty key="parentVersion">
+            <defaultValue>\${revision}</defaultValue>
+        </requiredProperty>
     </requiredProperties>
 
     <fileSets>

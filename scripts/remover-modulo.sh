@@ -1,63 +1,65 @@
 #!/bin/bash
-# define o diretório de trabalho para modules, para evitar confusão de caminhos
-cd ./modules/
+# Remove um módulo gerado por gerar-modulo.sh. Rode na raiz do projeto.
+set -euo pipefail
 
-# Verifica se o desenvolvedor passou o nome do módulo
-if [ -z "$1" ]; then
-  echo "❌ Erro: Informe o nome do módulo."
-  echo "Uso: ./remover-modulo.sh dominio-pagamento"
-  exit 1
-fi
+SCRIPT_PATH="${BASH_SOURCE[0]}"
+while [ -h "$SCRIPT_PATH" ]; do
+  SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+  SCRIPT_PATH="$(readlink "$SCRIPT_PATH")"
+  [[ $SCRIPT_PATH != /* ]] && SCRIPT_PATH="$SCRIPT_DIR/$SCRIPT_PATH"
+done
+SCRIPT_DIR="$(cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
+source "$SCRIPT_DIR/comum.sh"
 
-NOME_MODULO=$1
+USO="Uso: ./remover-modulo.sh <nome-do-modulo> [--modo modular|unico] [--pacote <pacote>] [--runner-folder <pasta>] [--sim]"
+MODO="" PACOTE_BASE="" RUNNER="modules/app" SIM=false NOME=""
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --sim) SIM=true ;;
+    -h | --help) echo "$USO"; exit 0 ;;
+    --modo | --pacote | --runner-folder)
+      [ $# -ge 2 ] || erro "Faltou o valor de $1."
+      case "$1" in --modo) MODO="$2" ;; --pacote) PACOTE_BASE="$2" ;; *) RUNNER="$2" ;; esac
+      shift ;;
+    -*) erro "Opção desconhecida: $1. $USO" ;;
+    *) [ -z "$NOME" ] || erro "Informe um módulo só."; NOME="$1" ;;
+  esac
+  shift
+done
+[ -n "$NOME" ] || erro "Informe o nome do módulo. $USO"
+validar_nome "$NOME"
+[ "$NOME" != "arch-check" ] || erro "Os outros módulos dependem do arch-check. Remova-o à mão, se for o caso."
+ler_projeto
 
-echo -e "\n🗑️  Iniciando remoção completa do módulo: $NOME_MODULO"
-
-# 1. Remover a pasta do módulo física
-if [ -d "$NOME_MODULO" ]; then
-    rm -rf "$NOME_MODULO"
-    echo -e "   ✅ Pasta /$NOME_MODULO removida."
-fi
-
-# Função para remover blocos de dependência e tags de módulo de forma segura
-limpar_pom() {
-    local ARQUIVO=$1
-    local MODULO=$2
-
-    if [ ! -f "$ARQUIVO" ]; then
-        echo -e "   ⚠️  Arquivo '$ARQUIVO' não encontrado em '$(pwd)'. Verifique o caminho."
-        return
-    fi
-
-    if [ -f "$ARQUIVO" ]; then
-        # Remove o bloco <dependency>...</dependency> que contém o artifactId do módulo
-        # Esta lógica do sed agrupa o bloco e deleta apenas se encontrar o nome exato
-        sed -i "/<dependency>/{:a;N;/<\/dependency>/!ba;/<artifactId>$MODULO<\/artifactId>/d}" "$ARQUIVO"
-
-        # Remove a declaração do <module>...</module> (com ou sem prefixo de caminho)
-        sed -i "/<module>[^<]*\b$MODULO<\/module>/d" "$ARQUIVO"
-
-        echo -e "   ✅ Referências limpas em: $ARQUIVO"
-    fi
-}
-
-# 2. Limpar o pom.xml raiz (parent)
-limpar_pom "../pom.xml" "$NOME_MODULO"
-
-# 3. Limpar o pom.xml do runner (app)
-limpar_pom "app/pom.xml" "$NOME_MODULO"
-
-# 4. Limpeza de linhas em branco duplicadas que o sed costuma deixar
-# (Opcional, deixa o arquivo mais limpo)
-if [[ "$OSTYPE" == "darwin"* ]]; then
-    sed -i '' '/^$/N;/^\n$/D' ../pom.xml 2>/dev/null
+# Só apaga o que está registrado como módulo DDD: nunca uma pasta qualquer com o mesmo nome.
+if [ "$MODO" = modular ]; then
+  exigir_runner
+  ALVO="modules/$NOME"
+  [ "$ALVO" != "$RUNNER" ] || erro "'$NOME' é o módulo que sobe a aplicação."
+  grep -qF "<module>$ALVO</module>" pom.xml || erro "'$ALVO' não está em <modules> do pom.xml. Nada foi removido."
+  ALVOS=("$ALVO")
 else
-    sed -i '/^$/N;/^\n$/D' ../pom.xml 2>/dev/null
+  PACOTE="$PACOTE_BASE.$(sufixo_pacote "$NOME")"
+  grep -qxF "$PACOTE" "$LISTA_DDD" 2> /dev/null || erro "'$PACOTE' não está em $LISTA_DDD. Nada foi removido."
+  ALVOS=("src/main/java/${PACOTE//./\/}" "src/test/java/${PACOTE//./\/}")
 fi
 
-echo -e "\n================================================================================================================"
-echo -e "\033[1;32m🚀 Sucesso! Módulo e referências removidos.\033[0m"
-../mvnw clean compile -q > /dev/null 2>&1
-echo -e "   ✅ Projeto recompilado para validar a remoção. Verifique se não há erros."
-echo -e "   ⚠️  \033[1;33mLimpe o Java Workspace.\033[0m"
-echo "================================================================================================================"
+echo "🗑️  Serão apagados:"
+for alvo in "${ALVOS[@]}"; do
+  if [ -d "$alvo" ]; then echo "   $alvo ($(find "$alvo" -type f -not -path '*/target/*' | wc -l | tr -d ' ') arquivos)"; fi
+done
+if ! $SIM; then
+  read -r -p "Digite '$NOME' para confirmar: " resposta || resposta=""
+  [ "$resposta" = "$NOME" ] || erro "Cancelado. Nada foi removido."
+fi
+
+if [ "$MODO" = modular ]; then
+  pom remover pom.xml "$RUNNER/pom.xml" "$NOME"
+else
+  linhas="$(grep -vxF "$PACOTE" "$LISTA_DDD" || true)"
+  printf '%s\n' "$linhas" > "$LISTA_DDD"
+fi
+for alvo in "${ALVOS[@]}"; do rm -rf -- "${alvo:?}"; done
+
+echo "✅ '$NOME' removido. Compile o projeto para achar usos que sobraram."
+if [ "$MODO" = unico ]; then echo "   As dependências do pom.xml e os arquivos .proto foram mantidos."; fi

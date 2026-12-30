@@ -16,10 +16,10 @@ Referência conceitual: [DDD Tactical Design](https://blog.damavis.com/en/ddd-ta
 
 #[[##]]# Regras deste repositório
 
-- Módulos de negócio dependem somente de módulos compartilhados; não dependem uns dos outros diretamente.
-- A comunicação entre bounded contexts deve acontecer por contratos compartilhados, em especial via Kafka.
-- O módulo runner Quarkus é `modules/app`; este módulo encapsula apenas um contexto de negócio.
-- A estrutura de pacotes é validada pelos testes de arquitetura do projeto.
+- Módulos de negócio não dependem uns dos outros diretamente.
+- A comunicação entre bounded contexts acontece por eventos ou contratos compartilhados.
+- Este módulo encapsula apenas um contexto de negócio; outro módulo sobe a aplicação Quarkus.
+- As dependências entre camadas são conferidas pelos testes de arquitetura do projeto (`arch-check`).
 
 #[[###]]# application.properties do módulo
 
@@ -78,9 +78,9 @@ Repositories são portas (interfaces) do domínio para recuperar e persistir agg
 
 Diretrizes:
 
-- Declare interfaces em `domain/<feature>/repository`.
+- Declare interfaces em `domain/<feature>`.
 - Implemente os detalhes técnicos em `infrastructure/persistence`.
-- **Abordagem Pragmática:** A classe de infraestrutura deve implementar a interface do seu domínio e, simultaneamente, assinar o `PanacheRepository<SuaEntidade>`.
+- **Abordagem Pragmática:** A classe de infraestrutura deve implementar a interface do seu domínio e, simultaneamente, assinar o `PanacheRepositoryBase<SuaEntidade, UUID>`.
 
 #[[###]]# 6. Factories
 
@@ -108,38 +108,27 @@ O projeto aplica DDD Tático com **Arquitetura em Camadas**, organizada de forma
 
 | Camada | Responsabilidade | Onde fica no módulo |
 | --- | --- | --- |
-| **API / Presentation** | Contratos de entrada web, proteção de borda, DTOs e recursos JAX-RS. | `api/<feature>/rest`, `api/<feature>/dto` |
-| **Aplicação** | Orquestração do fluxo, Comandos (inputs), abertura de Casos de Uso e transações. | `application/<feature>/usecase`, `application/<feature>/command` |
-| **Domínio** | O coração: regras de negócio, invariantes, estados e eventos. | `domain/<feature>/model`, `domain/<feature>/service`, `domain/shared/` |
+| **API / Presentation** | Contratos de entrada web, proteção de borda, DTOs e recursos JAX-RS. | `api/<feature>`, `api/<feature>/dto` |
+| **Aplicação** | Orquestração do fluxo, Comandos (inputs), abertura de Casos de Uso e transações. | `application/<feature>`, `application/<feature>/command` |
+| **Domínio** | O coração: regras de negócio, invariantes, estados e eventos. | `domain/<feature>`, `domain/shared` |
 | **Infraestrutura** | Persistência, mensageria e gRPC. Implementa os detalhes técnicos e as interfaces do domínio. | `infrastructure/persistence`, `infrastructure/messaging`, `infrastructure/grpc` |
 
 A camada de aplicação coordena o caso de uso, mas **não deve** concentrar regra de negócio. O domínio decide. A infraestrutura implementa detalhes técnicos isolados. A API expõe os contratos REST da borda.
 
 #[[##]]# Estrutura sugerida
 
-```bash
+```text
 ${package}/
-├─ api/                          ← Camada de apresentação (Presentation Layer)
-│  └─ <feature>/                 ← Agrupado por funcionalidade (Package by Feature)
-│     ├─ dto/                    ← Classes de transporte (Requests/Responses), sem regra de negócio
-│     └─ rest/                   ← Recursos JAX-RS (classes DEVEM conter @Path)
-├─ application/                  ← Camada de aplicação (Application Layer - orquestração)
-│  └─ <feature>/                 
-│     ├─ command/                ← Objetos de intenção/DTOs de entrada (imutáveis, ex: records)
-│     └─ usecase/                ← Fluxo principal (classes DEVEM terminar com "UseCase" e usar @Transactional)
-├─ domain/                       ← Camada de domínio (Domain Layer - coração das regras de negócio)
-│  ├─ <feature>/                 
-│  │  ├─ event/                  ← Eventos de domínio (fatos no passado, sem lógica)
-│  │  ├─ model/                  ← Aggregates e Entidades (COM @Entity/JPA - Abordagem Pragmática) e VOs
-│  │  ├─ repository/             ← Interfaces puras de repositório apenas (porta de saída)
-│  │  └─ service/                ← Serviços de domínio (lógica de negócio complexa)
-│  └─ shared/                    
-│     ├─ exception/              ← Exceções de domínio e negócio
-│     └─ vo/                     ← Objetos de Valor genéricos (ex: Email, Cnpj)
-└─ infrastructure/               ← Camada de infraestrutura (Infrastructure Layer - detalhes técnicos)
-   ├─ grpc/                      ← Implementações de serviços e clientes gRPC
-   ├─ messaging/                 ← Integração com brokers de eventos (ex: Kafka, SQS)
-   │  ├─ consumer/               ← Ouve mensagens e repassa para a Application
-   │  └─ producer/               ← Ouve eventos em memória e publica no broker
-   └─ persistence/               ← Adaptadores de banco (classes COM PanacheRepository implementando a interface do Domain)
+├─ api/<feature>/              ← recursos JAX-RS, os únicos com @Path
+│  └─ dto/                     ← entrada e saída, sem regra de negócio
+├─ application/<feature>/      ← casos de uso (terminam com UseCase, com @Transactional) e handlers
+│  └─ command/                 ← intenção de quem chama, em records
+├─ domain/
+│  ├─ <feature>/               ← agregados (com @Entity), eventos, serviços, factories
+│  │                             e interfaces de repositório
+│  └─ shared/                  ← exceções e objetos de valor comuns
+└─ infrastructure/
+   ├─ persistence/             ← implementação dos repositórios com Panache
+   ├─ messaging/               ← consumer e producer (com --kafka)
+   └─ grpc/                    ← serviços e clientes gRPC (com --grpc)
 ```

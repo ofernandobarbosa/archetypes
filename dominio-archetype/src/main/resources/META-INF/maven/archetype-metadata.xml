@@ -5,6 +5,19 @@
     <requiredProperties>
         <requiredProperty key="parentArtifactId" />
         <requiredProperty key="domainClassName" />
+        <requiredProperty key="pacoteBase">
+            <defaultValue>${groupId}</defaultValue>
+        </requiredProperty>
+        <requiredProperty key="parentVersion">
+            <defaultValue>\${revision}</defaultValue>
+        </requiredProperty>
+        <!-- Exemplos opcionais: com false, gerar-modulo.sh descarta as pastas correspondentes -->
+        <requiredProperty key="kafka">
+            <defaultValue>true</defaultValue>
+        </requiredProperty>
+        <requiredProperty key="grpc">
+            <defaultValue>true</defaultValue>
+        </requiredProperty>
     </requiredProperties>
 
     <fileSets>
